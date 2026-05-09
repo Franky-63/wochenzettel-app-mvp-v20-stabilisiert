@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Digitaler Wochenzettel</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+</head>
+<body>
+  <main class="app">
+    <header class="hero">
+      <div class="topnav">
+        <div>
+          <h1>Digitaler Wochenzettel</h1>
+          <p>Einfache Zeiterfassung, Vollbild-Unterschrift und Archiv als eigene Seite.</p>
+        </div>
+        <div class="nav-buttons">
+          <button id="showMainBtn" class="btn btn-primary" type="button">Aktueller Zettel</button>
+          <button id="showArchiveBtn" class="btn btn-secondary" type="button">Archiv</button>
+        </div>
+      </div>
+    </header>
+
+    <section id="mainView">
+      <section class="card">
+        <h2>Stammdaten</h2>
+        <div class="grid grid-3">
+          <label><span>Mitarbeitername</span><input id="employeeName" type="text" autocomplete="name" /></label>
+          <label><span>Kundenname</span><input id="customerName" type="text" /></label>
+          <label><span>Arbeitsort</span><input id="workLocation" type="text" /></label>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="section-head">
+          <h2>Tageserfassung</h2>
+          <p>Jeder Tag kann Kundeneinsatz oder kein Kundeneinsatz sein.</p>
+        </div>
+        <div id="daysContainer" class="days"></div>
+        <div class="week-total"><strong>Gesamtstunden dieser Periode:</strong><span id="weekHours">0,00 h</span></div>
+      </section>
+
+      <section class="card">
+        <h2>Mitarbeiter-Unterschrift</h2>
+        <div class="grid grid-2">
+          <label><span>Ort</span><input id="employeePlace" type="text" /></label>
+          <label><span>Datum</span><input id="employeeDate" type="text" /></label>
+        </div>
+        <div class="signature-block top-gap">
+          <button id="openEmployeeSignature" class="btn btn-primary" type="button">Mitarbeiter unterschreibt</button>
+          <button id="clearEmployeeSignature" class="btn btn-secondary" type="button">Mitarbeiter-Unterschrift löschen</button>
+        </div>
+        <div class="signature-preview-wrap">
+          <img id="employeeSignaturePreview" class="signature-preview hidden" alt="Mitarbeiter-Unterschrift" />
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Kunden-Unterschrift</h2>
+        <p class="hint">Nur nötig, wenn in dieser Periode mindestens ein Kundeneinsatz enthalten ist.</p>
+        <div class="signature-block">
+          <button id="openCustomerSignature" class="btn btn-primary" type="button">Kunde unterschreibt</button>
+          <button id="clearCustomerSignature" class="btn btn-secondary" type="button">Kunden-Unterschrift löschen</button>
+        </div>
+        <div class="signature-preview-wrap">
+          <img id="customerSignaturePreview" class="signature-preview hidden" alt="Kunden-Unterschrift" />
+        </div>
+        <div class="grid grid-2 top-gap">
+          <label><span>Name in Druckbuchstaben</span><input id="customerSignerName" type="text" /></label>
+          <label><span>Funktion / Rolle (freiwillig)</span><input id="customerSignerRole" type="text" /></label>
+        </div>
+      </section>
+
+      <section class="card compact">
+        <div class="checkbox-row agbs-row">
+          <input id="acceptAgb" type="checkbox" />
+          <label for="acceptAgb">Ich akzeptiere die <a id="agbLink" href="#" target="_blank" rel="noopener noreferrer">AGB der App</a>.</label>
+        </div>
+        <div class="action-row single-action">
+          <button id="sendBtn" class="btn btn-success" type="button" disabled>Senden</button>
+        </div>
+        <p id="sendHint" class="hint"></p>
+      </section>
+
+      <section class="card">
+        <h2>Versandprotokoll</h2>
+        <ul id="protocolList" class="protocol-list"></ul>
+      </section>
+    </section>
+
+    <section id="archiveView" class="hidden">
+      <section class="card">
+        <h2>Archiv</h2>
+        <p class="hint">Hier erscheinen nur Kundenblöcke ohne Kunden-Unterschrift. Interne Tage ohne Kundeneinsatz landen nicht im Archiv.</p>
+        <div id="archiveList" class="archive-list"></div>
+      </section>
+
+      <section id="archiveEditor" class="card hidden">
+        <h2>Archiv-Eintrag</h2>
+        <p id="archiveMeta" class="hint"></p>
+        <div id="archiveDays" class="days"></div>
+        <div class="week-total"><strong>Stunden dieses Kundenblocks:</strong><span id="archiveHours">0,00 h</span></div>
+        <section class="top-gap">
+          <h3>Kunden-Unterschrift nachholen</h3>
+          <div class="signature-block">
+            <button id="openArchiveCustomerSignature" class="btn btn-primary" type="button">Kunde unterschreibt</button>
+            <button id="clearArchiveCustomerSignature" class="btn btn-secondary" type="button">Kunden-Unterschrift löschen</button>
+          </div>
+          <div class="signature-preview-wrap">
+            <img id="archiveCustomerSignaturePreview" class="signature-preview hidden" alt="Archiv-Kunden-Unterschrift" />
+          </div>
+          <div class="grid grid-2 top-gap">
+            <label><span>Name in Druckbuchstaben</span><input id="archiveCustomerSignerName" type="text" /></label>
+            <label><span>Funktion / Rolle (freiwillig)</span><input id="archiveCustomerSignerRole" type="text" /></label>
+          </div>
+          <div class="action-row top-gap">
+            <button id="finalizeArchiveBtn" class="btn btn-success" type="button">Archiv-Zettel final senden</button>
+            <button id="closeArchiveEditorBtn" class="btn btn-secondary" type="button">Zurück zur Archivliste</button>
+          </div>
+        </section>
+      </section>
+    </section>
+  </main>
+
+  <div id="signatureModal" class="signature-modal hidden" aria-hidden="true">
+    <div class="signature-modal-head">
+      <div>
+        <strong id="signatureTitle">Unterschrift</strong>
+        <p>Bitte groß unterschreiben. Scrollen ist in diesem Modus gesperrt. Am besten das Handy quer halten.</p>
+      </div>
+      <button id="closeSignatureModal" class="btn btn-secondary" type="button">Abbrechen</button>
+    </div>
+    <div class="signature-canvas-wrap">
+      <canvas id="signatureCanvas"></canvas>
+    </div>
+    <div class="signature-modal-actions">
+      <button id="clearSignatureCanvas" class="btn btn-secondary" type="button">Löschen</button>
+      <button id="saveSignatureCanvas" class="btn btn-primary" type="button">Speichern</button>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
