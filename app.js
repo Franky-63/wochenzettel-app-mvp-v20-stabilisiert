@@ -560,15 +560,34 @@ function selectedArchive() {
   return state.app.archive.find(item => item.id === state.selectedArchiveId) || null;
 }
 
-function handleSendCurrent() {
+async function handleSendCurrent() {
   if (el.sendBtn.disabled) return;
-  const hasCustomerDays = state.app.current.days.some(d => d.type === 'customer' && hasDayContent(d));
-  addProtocol('Leihfirma', APP_CONFIG.agencyEmail || '-', 'ok', 'Aktuelle Periode gesendet');
-  addProtocol('Mitarbeiter', APP_CONFIG.workerEmail || '-', 'ok', 'Mitarbeiter-Kopie gesendet');
-  if (hasCustomerDays) addProtocol('Kunde', APP_CONFIG.customerEmail || '-', 'ok', 'Kundenkopie gesendet');
-  saveState();
-  renderProtocol();
-  alert('Periode wurde als gesendet markiert.');
+
+  const originalText = el.sendBtn.textContent;
+  el.sendBtn.disabled = true;
+  el.sendBtn.textContent = 'Sende...';
+
+  try {
+    await sendCurrentTimesheetEmail();
+
+    const hasCustomerDays = state.app.current.days.some(d => d.type === 'customer' && hasDayContent(d));
+    addProtocol('Leihfirma', APP_CONFIG.agencyEmail || '-', 'ok', 'Aktuelle Periode per EmailJS gesendet');
+    addProtocol('Mitarbeiter', APP_CONFIG.workerEmail || '-', 'ok', 'Mitarbeiter-Kopie per EmailJS gesendet');
+    if (hasCustomerDays) addProtocol('Kunde', APP_CONFIG.customerEmail || '-', 'ok', 'Kundenkopie per EmailJS gesendet');
+
+    saveState();
+    renderProtocol();
+    alert('Wochenzettel wurde per E-Mail gesendet.');
+  } catch (error) {
+    console.error('EmailJS Fehler:', error);
+    addProtocol('EmailJS', '-', 'error', 'E-Mail-Versand fehlgeschlagen');
+    saveState();
+    renderProtocol();
+    alert('EmailJS-Fehler. Details stehen in der Konsole.');
+  } finally {
+    el.sendBtn.textContent = originalText;
+    updateSendState();
+  }
 }
 
 function handleSendArchive() {
@@ -707,3 +726,141 @@ function escapeHtml(str) {
     .replaceAll('"','&quot;')
     .replaceAll("'", '&#39;');
 }
+// ===== EmailJS Versand =====
+
+const EMAILJS_SERVICE_ID = "service_vt6b0jb";
+const EMAILJS_TEMPLATE_ID = "template_rxro1ej";
+const EMAILJS_PUBLIC_KEY = "G_qvagejZ2JfHBChx";
+
+function initEmailJS() {
+  if (typeof emailjs === 'undefined') {
+    throw new Error('EmailJS wurde nicht geladen. Bitte index.html prüfen.');
+  }
+
+  emailjs.init({
+    publicKey: EMAILJS_PUBLIC_KEY
+  });
+}
+
+function formatIsoDateForMail(iso) {
+  if (!iso) return '-';
+  const parts = String(iso).split('-');
+  if (parts.length !== 3) return iso;
+  return `${parts[2]}.${parts[1]}.${parts[0]}`;
+}
+
+function formatHoursForMail(value) {
+  return (Math.round((value || 0) * 100) / 100).toFixed(2).replace('.', ',') + ' Std.';
+}
+
+function getDayByName(days, name) {
+  return (days || []).find(day => day.day === name) || null;
+}
+
+function formatDayForMail(day) {
+  if (!day || !hasDayContent(day)) {
+    return 'frei';
+  }
+
+  const parts = [];
+  if (day.type === 'internal') {
+    parts.push('Kein Kundeneinsatz');
+  }
+
+  if (day.from || day.to || day.breakMinutes) {
+    const from = day.from || '-';
+    const to = day.to || '-';
+    const pause = day.breakMinutes || '0';
+    const hours = formatHoursForMail(calcHours(day.from, day.to, day.breakMinutes));
+    parts.push(`${from} - ${to} / Pause ${pause} Min. / ${hours}`);
+  }
+
+  if (day.note) {
+    parts.push(`Bemerkung: ${day.note}`);
+  }
+
+  return parts.join(' / ') || 'frei';
+}
+
+function buildEmailDataFromCurrent() {
+  const current = state.app.current || defaultCurrent(new Date());
+  const days = current.days || [];
+
+  const totalHours = days.reduce((sum, day) => sum + calcHours(day.from, day.to, day.breakMinutes), 0);
+  const hasCustomerDays = days.some(day => day.type === 'customer' && hasDayContent(day));
+  const notes = days
+    .filter(day => day.note && day.note.trim())
+    .map(day => `${day.day}: ${day.note.trim()}`)
+    .join('\n') || '-';
+
+  let customerSignatureStatus = 'nicht erforderlich';
+  if (hasCustomerDays) {
+    customerSignatureStatus = current.customerSignature
+      ? `vorhanden${current.customerSignerName ? ' / ' + current.customerSignerName : ''}`
+      : 'fehlt';
+  }
+
+  const employeeSignatureStatus = current.employeeSignature
+    ? `vorhanden${current.employeePlace || current.employeeDate ? ' / ' + [current.employeePlace, current.employeeDate].filter(Boolean).join(', ') : ''}`
+    : 'fehlt';
+
+  return {
+    employee_name: current.employeeName || '-',
+    week_range: `${formatIsoDateForMail(current.startISO)} bis ${formatIsoDateForMail(current.endISO)}`,
+    customer_name: current.customerName || '-',
+    work_location: current.workLocation || '-',
+
+    Montag_Arbeitszeit: formatDayForMail(getDayByName(days, 'Montag')),
+    Dienstag_Arbeitszeit: formatDayForMail(getDayByName(days, 'Dienstag')),
+    Mittwoch_Arbeitszeit: formatDayForMail(getDayByName(days, 'Mittwoch')),
+    Donnerstag_Arbeitszeit: formatDayForMail(getDayByName(days, 'Donnerstag')),
+    Freitag_Arbeitszeit: formatDayForMail(getDayByName(days, 'Freitag')),
+    Samstag_Arbeitszeit: formatDayForMail(getDayByName(days, 'Samstag')),
+    Sonntag_Arbeitszeit: formatDayForMail(getDayByName(days, 'Sonntag')),
+
+    Gesamtstunden: formatHoursForMail(totalHours),
+    notes: notes,
+    customer_signature_status: customerSignatureStatus,
+    employee_signature_status: employeeSignatureStatus
+  };
+}
+
+async function sendCurrentTimesheetEmail() {
+  initEmailJS();
+  const emailData = buildEmailDataFromCurrent();
+  return emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, emailData);
+}
+
+async function sendEmailJSCurrentFromTestButton() {
+  try {
+    await sendCurrentTimesheetEmail();
+    alert('EmailJS-Mail mit aktuellen Wochenzettel-Daten wurde gesendet.');
+  } catch (error) {
+    console.error('EmailJS Fehler:', error);
+    alert('EmailJS-Fehler. Details stehen in der Konsole.');
+  }
+}
+
+window.addEventListener('load', function () {
+  const existingButton = document.getElementById('emailjsDebugSendBtn');
+  if (existingButton) return;
+
+  const testButton = document.createElement('button');
+  testButton.id = 'emailjsDebugSendBtn';
+  testButton.textContent = 'EmailJS aktuelle Daten senden';
+  testButton.type = 'button';
+  testButton.style.position = 'fixed';
+  testButton.style.bottom = '20px';
+  testButton.style.right = '20px';
+  testButton.style.zIndex = '9999';
+  testButton.style.padding = '12px 16px';
+  testButton.style.fontSize = '16px';
+  testButton.style.background = '#111';
+  testButton.style.color = '#fff';
+  testButton.style.border = 'none';
+  testButton.style.borderRadius = '8px';
+  testButton.style.cursor = 'pointer';
+
+  testButton.addEventListener('click', sendEmailJSCurrentFromTestButton);
+  document.body.appendChild(testButton);
+});
